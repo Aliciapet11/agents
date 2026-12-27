@@ -192,6 +192,25 @@ The older `customized/skills/issue-labels/SKILL.md` overlay in the org
 See [Customizing with AGENTS.md](https://fullsend.sh/docs/guides/user/customizing-with-agents-md) and
 [Customizing with Skills](https://fullsend.sh/docs/guides/user/customizing-with-skills).
 
+### Repository review skills
+
+The review agent can use review skills your repository ships under
+`.agents/skills/<name>/SKILL.md` or `.claude/skills/<name>/SKILL.md`, even
+when the review harness does not list them. For each PR it reads the
+`description` of every such skill and picks the ones that review what the
+PR changes, up to three. Each picked skill goes to the review persona that
+owns its area: `security` for a security checklist, `correctness` when
+no persona fits. Other skills, such as release-note or deploy skills, are
+left unused. The review body ends with a
+`Repository review skills (base <sha>): ...` line naming the skills it
+used.
+
+Skills load only from the base branch commit the review runs against
+(`skills/pr-review/scripts/repo-skills.sh`). A PR that adds or edits a
+skill cannot change the review's instructions: its version is reviewed as
+code. Write a description that says what the skill reviews and which
+files it covers, so the agent can tell when it applies.
+
 ### Add, replace or disable a review persona
 
 The review agent runs one sub-agent per review area, called a persona. You can turn a persona off, swap in your own version, or add a new one, without copying the review skill.
