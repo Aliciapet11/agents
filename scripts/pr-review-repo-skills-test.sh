@@ -41,6 +41,12 @@ skill() {
 skill .agents/skills/sql-review/SKILL.md $'---\nname: sql-review\ndescription: >-\n  Reviews SQL migrations\n  for reversibility.\n---\n\nBase rule.\n'
 skill .agents/skills/sql-review/references/rules.md $'Base reference.\n'
 skill .agents/skills/release-notes/SKILL.md $'---\nname: release-notes\ndescription: "Drafts release notes."\n---\nBody.\n'
+# Description shapes beyond single-line and block scalars: the value starting on
+# the next indented line, a plain scalar folded over several lines, and a
+# double-quoted scalar wrapped over several lines.
+skill .agents/skills/next-line/SKILL.md $'---\nname: next-line\ndescription:\n  Reviews API changes\n  for compatibility.\nlicense: MIT\n---\nBody.\n'
+skill .agents/skills/folded-plain/SKILL.md $'---\nname: folded-plain\ndescription: Reviews cache\n  invalidation logic\n  in this repository.\n---\nBody.\n'
+skill .agents/skills/quoted-wrapped/SKILL.md $'---\nname: quoted-wrapped\ndescription: "Reviews queue handlers\n  for retry safety."\n---\nBody.\n'
 # A harness skill name (staged beside pr-review) is already loaded: skipped.
 skill .agents/skills/code-review/SKILL.md $'---\nname: code-review\ndescription: Override.\n---\n'
 # Invalid name, nested skill, and missing description: skipped.
@@ -63,7 +69,14 @@ printf -- $'---\ndescription: PR head.\n---\n' > "${WS}/pr-head/.agents/skills/p
 
 list_out="$(bash "${TOOL}" list --workspace "${WS}")"
 check "list-rev" "${REV}" "$(jq -r '.rev' <<< "${list_out}")"
-check "list-names" '["release-notes","sql-review"]' "$(jq -c '[.skills[].name]' <<< "${list_out}")"
+check "list-names" '["folded-plain","next-line","quoted-wrapped","release-notes","sql-review"]' \
+  "$(jq -c '[.skills[].name]' <<< "${list_out}")"
+check "list-next-line-description" "Reviews API changes for compatibility." \
+  "$(jq -r '.skills[] | select(.name == "next-line") | .description' <<< "${list_out}")"
+check "list-folded-plain-description" "Reviews cache invalidation logic in this repository." \
+  "$(jq -r '.skills[] | select(.name == "folded-plain") | .description' <<< "${list_out}")"
+check "list-wrapped-quoted-description" "Reviews queue handlers for retry safety." \
+  "$(jq -r '.skills[] | select(.name == "quoted-wrapped") | .description' <<< "${list_out}")"
 check "list-folded-description" "Reviews SQL migrations for reversibility." \
   "$(jq -r '.skills[] | select(.name == "sql-review") | .description' <<< "${list_out}")"
 check "list-agents-dir-wins" ".agents/skills/sql-review/SKILL.md" \

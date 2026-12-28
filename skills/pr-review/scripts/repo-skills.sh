@@ -70,11 +70,20 @@ _description() {
     }
     /^description:/ {
       value = $0; sub(/^description:[[:space:]]*/, "", value); sub(/[[:space:]]+$/, "", value)
-      if (value ~ /^[>|][-+]?$/) { in_desc = 1; desc = ""; next }
-      if (value ~ /^".*"$/ || value ~ /^'\''.*'\''$/) value = substr(value, 2, length(value) - 2)
+      # Any value may continue on following indented lines: a block scalar,
+      # a plain or quoted scalar wrapped over several lines, or a value that
+      # starts on the next line.
+      in_desc = 1
+      if (value ~ /^[>|][-+]?$/) value = ""
+      else if (value ~ /^["'\'']/) quote = substr(value, 1, 1)
       desc = value
     }
-    END { printf "%s", desc }
+    END {
+      if (quote != "" && length(desc) >= 2 && substr(desc, length(desc), 1) == quote) {
+        desc = substr(desc, 2, length(desc) - 2)
+      }
+      printf "%s", desc
+    }
   '
 }
 
