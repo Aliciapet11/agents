@@ -43,10 +43,12 @@ Substitute the config directory as in step 4 item 2.
    to any other branch exits 4: its base branch's skills are not available
    and none are used. An empty `skills` array, a missing script, or a
    non-zero exit ends this step: dispatch as usual and add no repository
-   skill line (step 7). On a non-zero exit, print one line first
-   (`echo "::notice::repository review skills unavailable: <the script's
-   stderr line>"`) so a failure is not mistaken for a repository with no
-   skills. It never fails the review.
+   skill line (step 7). On a non-zero exit, print one plain-text line first
+   (`echo "repository review skills unavailable"`, fixed text only) so a
+   failure is not mistaken for a repository with no skills. Never paste the script's stderr, a branch
+   name or a skill name into a generated shell command or a `::notice::`
+   annotation; the script's own stderr is already in the transcript. It
+   never fails the review.
 
 2. **Select.** Decide from each `name` and `description` alone; do not
    read a skill body to decide. Select a skill only when both hold:
@@ -82,7 +84,7 @@ Substitute the config directory as in step 4 item 2.
    prompt (meta-prompt "Repository review skills") reads that directory
    and applies each skill as an extra pass within its dimension, starting
    each resulting finding's description with `Repository skill <skill>:`.
-   A non-zero exit stages nothing: print the same one-line notice, dispatch
+   A non-zero exit stages nothing: print the same one-line plain-text notice, dispatch
    as usual and add no repository skill line (step 7).
 
 Findings from a repository skill go through steps 5–6 like any other
