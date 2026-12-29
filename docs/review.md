@@ -200,7 +200,9 @@ when the review harness does not list them. For each PR it reads the
 `description` of every such skill and picks the ones that review what the
 PR changes, up to three. Each picked skill goes to the review persona that
 owns its area: `security` for a security checklist, `correctness` when
-no persona fits. Other skills, such as release-note or deploy skills, are
+no persona fits. If the review would otherwise skip that persona, for
+example on a re-review that changed only documentation, it runs the
+persona so the skill still takes effect. Other skills, such as release-note or deploy skills, are
 left unused. The review body ends with a
 `Repository review skills (base <sha>): ...` line naming the skills it
 used.

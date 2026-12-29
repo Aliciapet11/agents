@@ -60,11 +60,19 @@ Substitute the config directory as in step 4 item 2.
    an area this PR does not touch. Select at most three; with more
    candidates, keep the ones closest to the changed files.
 
-3. **Assign.** Give each selected skill to one persona step 3c selected
-   whose dimension owns the skill's area: `security` for a security
-   review, `docs-currency` for documentation, `style-conventions` for
-   conventions, and so on. When no selected persona owns it, give it to
-   `correctness`. Assigning a skill never adds a persona to the dispatch.
+3. **Assign.** Give each selected skill to one staged `role: dimension`
+   persona whose dimension owns the skill's area: `security` for a
+   security review, `docs-currency` for documentation,
+   `style-conventions` for conventions, and so on. A persona can report
+   only findings in its own dimension and categories, so the skill must
+   go to its owner. When step 3c skipped that persona (for example the
+   re-review dispatch rule skipped `security` because only documentation
+   changed since the prior review), add it to the dispatch for this
+   review: a skill selected as relevant to the PR must not lose its
+   findings because its owner was skipped. Prepare the added persona's
+   context as for every selected persona (step 3d) and start it in step 4
+   at normal scope. Only when no staged dimension persona owns the skill's
+   area, give it to `correctness`.
 
 4. **Stage.** Before step 4, write the selection with your file-writing
    tool to `/sandbox/workspace/repo-skills-selection.json`: the recorded
