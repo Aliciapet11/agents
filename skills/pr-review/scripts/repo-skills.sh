@@ -3,10 +3,15 @@
 # step 3g from the trusted base checkout, never from the PR head.
 #
 # Invocation contract (authoritative):
-#   repo-skills.sh list  [--repo <dir>] [--workspace <dir>]
-#   repo-skills.sh stage [--repo <dir>] [--workspace <dir>] --selection <file>
+#   repo-skills.sh list  [--repo <dir>] [--base-branch <name>] [--workspace <dir>]
+#   repo-skills.sh stage [--repo <dir>] [--base-branch <name>] [--workspace <dir>] --selection <file>
 #
-#   --repo       Base checkout (default: <workspace>/target-repo).
+#   --repo       Base checkout (default: <workspace>/target-repo). Pass the
+#                real checkout root: GitLab names it after the host directory.
+#   --base-branch  The PR's target branch. The command fails (exit 4) unless
+#                the checkout is on that branch (or detached at
+#                origin/<name>), so a PR to another branch never gets this
+#                checkout's skills.
 #   --workspace  Default COMPOSE_STAGING_ROOT, else /sandbox/workspace.
 #
 #   list   Prints one JSON object on stdout:
@@ -29,6 +34,8 @@
 #          any other revision fails. Each <persona> must have a staged
 #          sub-agents/<persona>.md, and each skill must be one `list` reports.
 #          The whole selection is validated before anything is written.
+#          Duplicate persona/skill pairs are staged once. Only personas whose
+#          sub-agents/<persona>.md has `role: dimension` may be selected.
 #          Prints the staged SKILL.md paths, one per line.
 #
 #   Runtime invocation:
@@ -38,7 +45,8 @@
 #
 # Exit codes: 0 success; 2 usage or environment error (missing git or jq,
 # no base checkout, unreadable selection); 3 invalid selection (wrong
-# revision, unknown skill or persona). On failure stage writes nothing under
+# revision, unknown skill or persona); 4 the checkout is not the PR's base
+# branch (only with --base-branch). On failure stage writes nothing under
 # repo-skills/.
 
 set -euo pipefail
@@ -57,9 +65,12 @@ _die() {
 
 # Folded frontmatter description from a SKILL.md on stdin; empty when absent.
 _description() {
+  # Never `exit` early: the writer (git show) must be read to the end, or it
+  # dies on SIGPIPE and pipefail fails the caller on a large SKILL.md.
   awk '
-    NR == 1 { if ($0 !~ /^---[[:space:]]*$/) exit; next }
-    /^---[[:space:]]*$/ { exit }
+    done { next }
+    NR == 1 { if ($0 !~ /^---[[:space:]]*$/) { done = 1; desc = ""; quote = "" }; next }
+    /^---[[:space:]]*$/ { done = 1; next }
     in_desc {
       if ($0 ~ /^[[:space:]]+[^[:space:]]/ || $0 ~ /^[[:space:]]*$/) {
         line = $0; sub(/^[[:space:]]+/, "", line); sub(/[[:space:]]+$/, "", line)
@@ -87,6 +98,17 @@ _description() {
   '
 }
 
+# True when the sub-agent file's frontmatter says `role: dimension`; only
+# dimension personas read staged repository skills.
+_is_dimension() {
+  awk '
+    NR == 1 { if ($0 !~ /^---[[:space:]]*$/) exit; next }
+    /^---[[:space:]]*$/ { exit }
+    /^role:[[:space:]]*dimension[[:space:]]*$/ { found = 1 }
+    END { exit !found }
+  ' "$1"
+}
+
 _resolve_repo() {
   command -v git >/dev/null 2>&1 || _die 2 "git not found"
   command -v jq >/dev/null 2>&1 || _die 2 "jq not found"
@@ -95,6 +117,13 @@ _resolve_repo() {
     || _die 2 "no base checkout at ${REPO}"
   REV="$(git -C "${REPO}" rev-parse --verify --quiet 'HEAD^{commit}')" \
     || _die 2 "base checkout has no HEAD commit"
+  if test -n "${BASE_BRANCH}"; then
+    local have
+    have="$(git -C "${REPO}" symbolic-ref --short --quiet HEAD 2>/dev/null || true)"
+    test "${have}" = "${BASE_BRANCH}" \
+      || test "$(git -C "${REPO}" rev-parse --verify --quiet "refs/remotes/origin/${BASE_BRANCH}^{commit}" 2>/dev/null || true)" = "${REV}" \
+      || _die 4 "base checkout is not the PR base branch ${BASE_BRANCH}; repository skills are not loaded"
+  fi
 }
 
 # "<name><TAB><path>" for every candidate skill at REV, first directory wins.
@@ -117,14 +146,15 @@ _candidates() {
 
 _list() {
   _resolve_repo
-  local name path desc entries='[]'
+  local name path desc
+  # One JSON line per skill, slurped by jq on stdin: a large catalog never
+  # reaches a command line.
   while IFS=$'\t' read -r name path; do
     desc="$(git -C "${REPO}" show "${REV}:${path}" | _description)"
     test -n "${desc}" || continue
-    entries="$(jq -c --arg n "${name}" --arg p "${path}" --arg d "${desc:0:1024}" \
-      '. + [{name: $n, path: $p, description: $d}]' <<<"${entries}")"
-  done < <(_candidates)
-  jq -n --arg rev "${REV}" --argjson skills "${entries}" '{rev: $rev, skills: $skills}'
+    jq -nc --arg n "${name}" --arg p "${path}" --arg d "${desc:0:1024}" \
+      '{name: $n, path: $p, description: $d}'
+  done < <(_candidates) | jq -s --arg rev "${REV}" '{rev: $rev, skills: .}'
 }
 
 _stage() {
@@ -145,13 +175,15 @@ _stage() {
 
   local candidates pairs persona name path
   candidates="$(_candidates)"
-  pairs="$(jq -r '.personas | to_entries[] | .key as $p | .value[] | [$p, .] | @tsv' "${SELECTION}")"
+  pairs="$(jq -r '.personas | to_entries[] | .key as $p | (.value | unique)[] | [$p, .] | @tsv' "${SELECTION}")"
   test -n "${pairs}" || _die 2 "selection names no skills"
   local entries=()
   while IFS=$'\t' read -r persona name; do
     if ! [[ "${persona}" =~ ${NAME_RE} ]] || test ! -f "${SKILL_DIR}/sub-agents/${persona}.md"; then
       _die 3 "unknown persona: ${persona}"
     fi
+    _is_dimension "${SKILL_DIR}/sub-agents/${persona}.md" \
+      || _die 3 "persona does not apply repository skills (role is not dimension): ${persona}"
     path="$(awk -F '\t' -v n="${name}" '$1 == n { print $2 }' <<<"${candidates}")"
     test -n "${path}" || _die 3 "not a repository skill at ${REV}: ${name}"
     entries+=("${persona}"$'\t'"${name}"$'\t'"${path%/SKILL.md}")
@@ -167,12 +199,12 @@ _stage() {
     name="${rest%%$'\t'*}"
     dir="${rest#*$'\t'}"
     mkdir -p "${STAGE_TMP}/${persona}/${name}"
-    while IFS=$'\t' read -r meta file; do
+    while IFS=$'\t' read -r -d '' meta file; do
       case "${meta}" in 100644\ blob\ * | 100755\ blob\ *) ;; *) continue ;; esac
       rel="${file#"${dir}"/}"
       mkdir -p "${STAGE_TMP}/${persona}/${name}/$(dirname "${rel}")"
       git -C "${REPO}" show "${REV}:${file}" >"${STAGE_TMP}/${persona}/${name}/${rel}"
-    done < <(git -C "${REPO}" ls-tree -r --full-tree "${REV}" -- "${dir}/")
+    done < <(git -C "${REPO}" ls-tree -r -z --full-tree "${REV}" -- "${dir}/")
   done
   for entry in "${entries[@]}"; do
     persona="${entry%%$'\t'*}"
@@ -188,14 +220,16 @@ _stage() {
 CMD="${1:-}"
 test "$#" -eq 0 || shift
 REPO=""
+BASE_BRANCH=""
 WORKSPACE="${COMPOSE_STAGING_ROOT:-/sandbox/workspace}"
 SELECTION=""
 while test "$#" -gt 0; do
   case "$1" in
-    --repo | --workspace | --selection)
+    --repo | --workspace | --selection | --base-branch)
       test "$#" -ge 2 || _die 2 "$1 needs a value"
       case "$1" in
         --repo) REPO="$2" ;;
+        --base-branch) BASE_BRANCH="$2" ;;
         --workspace) WORKSPACE="$2" ;;
         --selection) SELECTION="$2" ;;
       esac

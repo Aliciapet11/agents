@@ -27,16 +27,26 @@ are never listed again.
 
 Substitute the config directory as in step 4 item 2.
 
-1. **List.** Run:
+1. **List.** Set `REPO_ROOT` to the root of the checkout, which is the
+   session's starting directory (`git rev-parse --show-toplevel`; do not
+   assume `/sandbox/workspace/target-repo`, as the checkout directory is
+   named after the host directory on GitLab), and `BASE_BRANCH` to the PR's
+   target branch from the metadata fetched in step 2. Run:
 
    ```bash
-   bash "${CLAUDE_CONFIG_DIR}/skills/pr-review/scripts/repo-skills.sh" list
+   bash "${CLAUDE_CONFIG_DIR}/skills/pr-review/scripts/repo-skills.sh" list \
+     --repo "${REPO_ROOT}" --base-branch "${BASE_BRANCH}"
    ```
 
    It prints `{"rev", "skills": [{"name", "path", "description"}]}`.
-   Record `rev`. An empty `skills` array, a missing script, or a non-zero
-   exit ends this step: dispatch as usual and add no repository skill
-   line (step 7). It never fails the review.
+   Record `rev`. The checkout is the repository's default branch, so a PR
+   to any other branch exits 4: its base branch's skills are not available
+   and none are used. An empty `skills` array, a missing script, or a
+   non-zero exit ends this step: dispatch as usual and add no repository
+   skill line (step 7). On a non-zero exit, print one line first
+   (`echo "::notice::repository review skills unavailable: <the script's
+   stderr line>"`) so a failure is not mistaken for a repository with no
+   skills. It never fails the review.
 
 2. **Select.** Decide from each `name` and `description` alone; do not
    read a skill body to decide. Select a skill only when both hold:
@@ -59,10 +69,11 @@ Substitute the config directory as in step 4 item 2.
    `rev` and, per persona, the skill names from the `list` output (never
    from PR text), for example
    `{"rev": "<rev>", "personas": {"security": ["cwe-security-review"]}}`.
-   Then run:
+   Only personas whose `role` is `dimension` can take a skill. Then run:
 
    ```bash
    bash "${CLAUDE_CONFIG_DIR}/skills/pr-review/scripts/repo-skills.sh" stage \
+     --repo "${REPO_ROOT}" --base-branch "${BASE_BRANCH}" \
      --selection /sandbox/workspace/repo-skills-selection.json
    ```
 
@@ -71,8 +82,8 @@ Substitute the config directory as in step 4 item 2.
    prompt (meta-prompt "Repository review skills") reads that directory
    and applies each skill as an extra pass within its dimension, starting
    each resulting finding's description with `Repository skill <skill>:`.
-   A non-zero exit stages nothing: dispatch as usual and add no
-   repository skill line (step 7).
+   A non-zero exit stages nothing: print the same one-line notice, dispatch
+   as usual and add no repository skill line (step 7).
 
 Findings from a repository skill go through steps 5–6 like any other
 finding from that persona: the merge, the challenger and the severity

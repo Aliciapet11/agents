@@ -135,6 +135,45 @@ check "stage-multiple-personas" \
   "${WS}/repo-skills/security/sql-review/SKILL.md ${WS}/repo-skills/docs-currency/release-notes/SKILL.md" \
   "$(bash "${TOOL}" stage --workspace "${WS}" --selection "${TMP}/multi.json" | tr '\n' ' ' | sed 's/ $//')"
 
+# A persona that is not a dimension never applies skills.
+stage_case "stage-rejects-non-dimension-persona" 3 "${REV}" '{"challenger": ["sql-review"]}'
+
+# A duplicate selection is staged once; a failure leaves nothing behind.
+rm -rf "${WS}/repo-skills"
+stage_case "stage-dedupes-selection" 0 "${REV}" '{"correctness": ["sql-review", "sql-review"]}'
+check "stage-dedupes-selection-output" "sql-review" "$(ls "${WS}/repo-skills/correctness")"
+rm -rf "${WS}/repo-skills"
+stage_case "stage-failure-is-atomic" 3 "${REV}" '{"correctness": ["sql-review"], "challenger": ["sql-review"]}'
+check "stage-failure-is-atomic-output" "" "$(ls -A "${WS}/repo-skills" 2>/dev/null || true)"
+
+# --base-branch: the checkout must be on the PR's target branch.
+expect_exit "list-base-branch-match" 0 list --workspace "${WS}" --base-branch main
+expect_exit "list-base-branch-mismatch" 4 list --workspace "${WS}" --base-branch release-1.x
+expect_exit "stage-base-branch-mismatch" 4 stage --workspace "${WS}" --base-branch release-1.x --selection "${TMP}/sel.json"
+
+# --repo points at a checkout whatever its directory name.
+RENAMED="${TMP}/renamed-checkout"
+cp -R "${REPO}" "${RENAMED}"
+check "list-explicit-repo" "${REV}" "$(bash "${TOOL}" list --repo "${RENAMED}" --workspace "${TMP}/none" | jq -r '.rev')"
+
+# A very large SKILL.md (SIGPIPE under pipefail) and a non-ASCII filename in a
+# staged skill both work.
+BIG="${TMP}/big/target-repo"
+mkdir -p "${BIG}"
+git -C "${BIG}" init -q -b main
+mkdir -p "${BIG}/.agents/skills/huge" "${BIG}/.agents/skills/accent/references"
+{ printf -- '---\ndescription: Reviews huge things.\n---\n'; head -c 400000 /dev/zero | tr '\0' 'x'; printf '\n'; } > "${BIG}/.agents/skills/huge/SKILL.md"
+printf -- $'---\ndescription: Reviews accents.\n---\n' > "${BIG}/.agents/skills/accent/SKILL.md"
+printf 'x\n' > "${BIG}/.agents/skills/accent/references/caf"$'\xc3\xa9'".md"
+git -C "${BIG}" add -A
+git -C "${BIG}" -c user.email=test@example.com -c user.name=test commit -qm base
+BIG_REV="$(git -C "${BIG}" rev-parse HEAD)"
+check "list-large-skill-md" '["accent","huge"]' \
+  "$(bash "${TOOL}" list --repo "${BIG}" | jq -c '[.skills[].name] | sort')"
+selection "${TMP}/big.json" "${BIG_REV}" '{"correctness": ["accent"]}'
+bash "${TOOL}" stage --repo "${BIG}" --workspace "${TMP}/bigws" --selection "${TMP}/big.json" >/dev/null
+check "stage-non-ascii-filename" "x" "$(cat "${TMP}/bigws/repo-skills/correctness/accent/references/caf"$'\xc3\xa9'".md")"
+
 # No repository skills: an empty list.
 EMPTY="${TMP}/empty/target-repo"
 mkdir -p "${EMPTY}"

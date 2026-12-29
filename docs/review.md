@@ -206,7 +206,9 @@ left unused. The review body ends with a
 used.
 
 Skills load only from the base branch commit the review runs against
-(`skills/pr-review/scripts/repo-skills.sh`). A PR that adds or edits a
+(`skills/pr-review/scripts/repo-skills.sh`). The review checks out the
+repository's default branch, so a PR that targets any other branch uses no
+repository skills. A PR that adds or edits a
 skill cannot change the review's instructions: its version is reviewed as
 code. Write a description that says what the skill reviews and which
 files it covers, so the agent can tell when it applies.
