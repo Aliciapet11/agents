@@ -138,6 +138,38 @@ check "stage-multiple-personas" \
 # A persona that is not a dimension never applies skills.
 stage_case "stage-rejects-non-dimension-persona" 3 "${REV}" '{"challenger": ["sql-review"]}'
 
+# The role is read as a YAML scalar: quotes and an inline comment are accepted
+# (the persona loader and composer accept them); other values are not. Run a
+# copy of the skill so custom personas can be added beside the real ones.
+COPY_ROOT="${TMP}/copy/skills"
+mkdir -p "${COPY_ROOT}"
+cp -R "${REPO_ROOT}/skills/pr-review" "${COPY_ROOT}/pr-review"
+COPY_TOOL="${COPY_ROOT}/pr-review/scripts/repo-skills.sh"
+persona() {
+  printf -- '---\nname: %s\n%s\n---\nBody.\n' "$1" "$2" > "${COPY_ROOT}/pr-review/sub-agents/$1.md"
+}
+persona role-quoted 'role: "dimension"'
+persona role-single-quoted "role: 'dimension'"
+persona role-comment 'role: dimension # review pass'
+persona role-quoted-comment 'role: "dimension"   # review pass'
+persona role-trailing-space 'role: dimension   '
+persona role-other 'role: "synthesis"'
+persona role-quote-mismatch 'role: "dimension'
+persona role-in-comment 'role: # dimension'
+persona role-suffix 'role: dimension-extra'
+for p in role-quoted role-single-quoted role-comment role-quoted-comment role-trailing-space; do
+  selection "${TMP}/${p}.json" "${REV}" "$(jq -nc --arg p "${p}" '{($p): ["sql-review"]}')"
+  got=0
+  bash "${COPY_TOOL}" stage --workspace "${TMP}/copyws" --repo "${REPO}" --selection "${TMP}/${p}.json" >/dev/null 2>&1 || got=$?
+  check "stage-accepts-${p}" 0 "${got}"
+done
+for p in role-other role-quote-mismatch role-in-comment role-suffix; do
+  selection "${TMP}/${p}.json" "${REV}" "$(jq -nc --arg p "${p}" '{($p): ["sql-review"]}')"
+  got=0
+  bash "${COPY_TOOL}" stage --workspace "${TMP}/copyws" --repo "${REPO}" --selection "${TMP}/${p}.json" >/dev/null 2>&1 || got=$?
+  check "stage-rejects-${p}" 3 "${got}"
+done
+
 # A duplicate selection is staged once; a failure leaves nothing behind.
 rm -rf "${WS}/repo-skills"
 stage_case "stage-dedupes-selection" 0 "${REV}" '{"correctness": ["sql-review", "sql-review"]}'

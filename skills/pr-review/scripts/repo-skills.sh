@@ -104,7 +104,22 @@ _is_dimension() {
   awk '
     NR == 1 { if ($0 !~ /^---[[:space:]]*$/) exit; next }
     /^---[[:space:]]*$/ { exit }
-    /^role:[[:space:]]*dimension[[:space:]]*$/ { found = 1 }
+    /^role:/ {
+      # Read the scalar the way the YAML persona loader does: drop an inline
+      # comment and surrounding whitespace, then one pair of matching quotes.
+      value = $0
+      sub(/^role:[[:space:]]*/, "", value)
+      sub(/[[:space:]]+#.*$/, "", value)
+      sub(/[[:space:]]+$/, "", value)
+      q = sprintf("%c", 39)
+      if (length(value) >= 2) {
+        first = substr(value, 1, 1)
+        if ((first == "\"" || first == q) && substr(value, length(value), 1) == first) {
+          value = substr(value, 2, length(value) - 2)
+        }
+      }
+      if (value == "dimension") found = 1
+    }
     END { exit !found }
   ' "$1"
 }
